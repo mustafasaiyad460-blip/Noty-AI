@@ -1,0 +1,6 @@
+{
+  "name": "Comic Studio",
+  "description": "Mobile-first dark comic studio powered directly by AI Horde for multi-panel scripts, batch image generation, speech bubble editing, and strip export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
