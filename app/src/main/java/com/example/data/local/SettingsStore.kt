@@ -48,9 +48,9 @@ class SettingsStore(private val context: Context) {
             customApiKey = prefs[Keys.CUSTOM_API_KEY] ?: "",
             customModel = prefs[Keys.CUSTOM_MODEL] ?: "mistralai/mistral-7b-instruct",
             defaultAspectRatio = runCatching {
-                AspectRatioOption.valueOf(prefs[Keys.ASPECT_RATIO] ?: AspectRatioOption.PORTRAIT.name)
-            }.getOrDefault(AspectRatioOption.PORTRAIT),
-            steps = (prefs[Keys.STEPS] ?: 25).coerceIn(10, 35),
+                AspectRatioOption.valueOf(prefs[Keys.ASPECT_RATIO] ?: AspectRatioOption.SQUARE.name)
+            }.getOrDefault(AspectRatioOption.SQUARE),
+            steps = (prefs[Keys.STEPS] ?: 20).coerceIn(10, 35),
             cfgScale = (prefs[Keys.CFG_SCALE] ?: 7.0f).coerceIn(1.0f, 15.0f),
             sampler = runCatching {
                 SamplerOption.valueOf(prefs[Keys.SAMPLER] ?: SamplerOption.K_EULER_A.name)
@@ -70,9 +70,9 @@ class SettingsStore(private val context: Context) {
                 customApiKey = prefs[Keys.CUSTOM_API_KEY] ?: "",
                 customModel = prefs[Keys.CUSTOM_MODEL] ?: "mistralai/mistral-7b-instruct",
                 defaultAspectRatio = runCatching {
-                    AspectRatioOption.valueOf(prefs[Keys.ASPECT_RATIO] ?: AspectRatioOption.PORTRAIT.name)
-                }.getOrDefault(AspectRatioOption.PORTRAIT),
-                steps = (prefs[Keys.STEPS] ?: 25).coerceIn(10, 35),
+                    AspectRatioOption.valueOf(prefs[Keys.ASPECT_RATIO] ?: AspectRatioOption.SQUARE.name)
+                }.getOrDefault(AspectRatioOption.SQUARE),
+                steps = (prefs[Keys.STEPS] ?: 20).coerceIn(10, 35),
                 cfgScale = (prefs[Keys.CFG_SCALE] ?: 7.0f).coerceIn(1.0f, 15.0f),
                 sampler = runCatching {
                     SamplerOption.valueOf(prefs[Keys.SAMPLER] ?: SamplerOption.K_EULER_A.name)

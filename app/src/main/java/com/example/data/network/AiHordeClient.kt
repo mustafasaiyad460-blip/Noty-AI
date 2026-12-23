@@ -142,7 +142,7 @@ class AiHordeClient {
             put("prompt", prompt)
             put("params", JSONObject().apply {
                 put("max_context_length", 4096)
-                put("max_length", 1024)
+                put("max_length", 2048)
                 put("temperature", 0.72)
                 put("top_p", 0.92)
                 put("rep_pen", 1.08)

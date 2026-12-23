@@ -53,8 +53,8 @@ enum class ScriptEngine(val label: String, val subtitle: String) {
 
 enum class AspectRatioOption(val label: String, val shortLabel: String, val width: Int, val height: Int) {
     SQUARE("Square (512×512)", "1:1", 512, 512),
-    PORTRAIT("Portrait / Webtoon (512×768)", "2:3", 512, 768),
-    LANDSCAPE("Landscape (768×512)", "3:2", 768, 512)
+    PORTRAIT("Portrait (448×576)", "7:9", 448, 576),
+    LANDSCAPE("Landscape (576×448)", "9:7", 576, 448)
 }
 
 enum class SamplerOption(val id: String, val label: String) {
@@ -126,8 +126,8 @@ data class AppSettings(
     val customBaseUrl: String = "https://openrouter.ai/api/v1",
     val customApiKey: String = "",
     val customModel: String = "mistralai/mistral-7b-instruct",
-    val defaultAspectRatio: AspectRatioOption = AspectRatioOption.PORTRAIT,
-    val steps: Int = 25,
+    val defaultAspectRatio: AspectRatioOption = AspectRatioOption.SQUARE,
+    val steps: Int = 20,
     val cfgScale: Float = 7.0f,
     val sampler: SamplerOption = SamplerOption.K_EULER_A,
     val batchConcurrency: Int = 2

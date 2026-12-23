@@ -72,8 +72,8 @@ data class StudioUiState(
     val isLoadingModels: Boolean = false,
     val modelsError: String? = null,
     val selectedModel: String = AUTO_BEST_MODEL_ID,
-    val selectedAspectRatio: AspectRatioOption = AspectRatioOption.PORTRAIT,
-    val steps: Int = 25,
+    val selectedAspectRatio: AspectRatioOption = AspectRatioOption.SQUARE,
+    val steps: Int = 20,
     val isBatchRunning: Boolean = false,
     // Comic Reader
     val readerLayout: ComicReaderLayout = ComicReaderLayout.WEBTOON,
@@ -499,17 +499,45 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         try {
-            val jobId = hordeClient.submitImageJob(
-                apiKey = snapshot.settings.hordeApiKey,
-                prompt = panel.imagePrompt,
-                negativePrompt = panel.negativePrompt,
-                aspectRatio = snapshot.selectedAspectRatio,
-                steps = snapshot.steps,
-                cfgScale = snapshot.settings.cfgScale,
-                sampler = snapshot.settings.sampler,
-                mode = snapshot.contentMode,
-                selectedModel = snapshot.selectedModel
-            )
+            val jobId = try {
+                hordeClient.submitImageJob(
+                    apiKey = snapshot.settings.hordeApiKey,
+                    prompt = panel.imagePrompt,
+                    negativePrompt = panel.negativePrompt,
+                    aspectRatio = snapshot.selectedAspectRatio,
+                    steps = snapshot.steps,
+                    cfgScale = snapshot.settings.cfgScale,
+                    sampler = snapshot.settings.sampler,
+                    mode = snapshot.contentMode,
+                    selectedModel = snapshot.selectedModel
+                )
+            } catch (e: Exception) {
+                val msg = e.message.orEmpty().lowercase()
+                val isKudosBudgetError = msg.contains("kudos") ||
+                    msg.contains("heavy demand") ||
+                    msg.contains("work budget") ||
+                    msg.contains("576")
+                val alreadySafe = snapshot.selectedAspectRatio == AspectRatioOption.SQUARE &&
+                    snapshot.steps <= 20 &&
+                    snapshot.settings.sampler == SamplerOption.K_EULER_A
+
+                if (isKudosBudgetError && !alreadySafe) {
+                    emitToast("Auto-adjusted Panel #${panel.number} to 512×512 • 20 steps for free kudos tier")
+                    hordeClient.submitImageJob(
+                        apiKey = snapshot.settings.hordeApiKey,
+                        prompt = panel.imagePrompt,
+                        negativePrompt = panel.negativePrompt,
+                        aspectRatio = AspectRatioOption.SQUARE,
+                        steps = 20,
+                        cfgScale = snapshot.settings.cfgScale,
+                        sampler = SamplerOption.K_EULER_A,
+                        mode = snapshot.contentMode,
+                        selectedModel = snapshot.selectedModel
+                    )
+                } else {
+                    throw e
+                }
+            }
 
             patchPanel(panelId) {
                 it.copy(status = PanelStatus.QUEUED, jobId = jobId)

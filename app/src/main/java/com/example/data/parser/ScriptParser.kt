@@ -33,17 +33,17 @@ object ScriptParser {
             appendLine("Character DNA (repeat exact visual traits in EVERY panel's imagePrompt): $dnaBlock")
             appendLine("Story Idea: ${storyIdea.trim()}")
             appendLine()
-            appendLine("Create an exact $panelCount-panel comic script with strong pacing, cliffhanger or satisfying ending.")
-            appendLine("Return ONLY a valid JSON array of $panelCount objects. No markdown prose outside JSON.")
+            appendLine("Create an exact $panelCount-panel comic script with strong pacing and a compelling ending.")
+            appendLine("Keep each field CONCISE so the entire JSON array fits cleanly in one reply.")
+            appendLine("Return ONLY a valid JSON array of $panelCount objects. No prose or markdown outside the JSON.")
             appendLine("Each object MUST have these exact keys:")
             appendLine("""  "panelNumber": 1,""")
-            appendLine("""  "sceneSummary": "Brief action description",""")
-            appendLine("""  "imagePrompt": "Detailed English visual prompt including framing, lighting, pose, background, and exact Character DNA",""")
-            appendLine("""  "negativePrompt": "$DEFAULT_NEGATIVE_PROMPT",""")
-            appendLine("""  "dialogue": "Short punchy speech bubble text (or empty string)",""")
-            appendLine("""  "narration": "Optional short caption box text (or empty string)"""")
+            appendLine("""  "sceneSummary": "Short 5-10 word action summary",""")
+            appendLine("""  "imagePrompt": "Concise English visual prompt with shot framing, lighting, pose, setting, and exact Character DNA",""")
+            appendLine("""  "dialogue": "Short speech bubble line (or empty string)",""")
+            appendLine("""  "narration": "Optional short caption (or empty string)"""")
             appendLine()
-            appendLine("JSON Array:")
+            appendLine("[")
         }
     }
 
@@ -63,27 +63,42 @@ object ScriptParser {
             return normalizeCount(jsonPanels, expectedCount, characterDna, artStyle)
         }
 
+        val recoveredPanels = tryParseBrokenJsonObjects(cleaned, characterDna, artStyle)
+        if (recoveredPanels.isNotEmpty()) {
+            return normalizeCount(recoveredPanels, expectedCount, characterDna, artStyle)
+        }
+
         val textPanels = tryParsePlainText(cleaned, characterDna, artStyle)
         if (textPanels.isNotEmpty()) {
             return normalizeCount(textPanels, expectedCount, characterDna, artStyle)
+        }
+
+        // Never dump raw/truncated JSON syntax into comic panels as prose
+        val looksLikeJson = cleaned.startsWith("[") ||
+            cleaned.startsWith("{") ||
+            cleaned.contains("\"panelNumber\"", ignoreCase = true) ||
+            cleaned.contains("\"imagePrompt\"", ignoreCase = true) ||
+            cleaned.contains("\"sceneSummary\"", ignoreCase = true)
+        if (looksLikeJson) {
+            return emptyList()
         }
 
         // Fallback: split by paragraphs if LLM returned loose prose
         val chunks = cleaned
             .split(Regex("\n{2,}"))
             .map { it.trim() }
-            .filter { it.length > 15 }
+            .filter { it.length > 20 && !it.startsWith("{") && !it.startsWith("[") }
             .take(expectedCount)
 
         if (chunks.isNotEmpty()) {
             val loose = chunks.mapIndexed { idx, chunk ->
                 ComicPanel(
                     number = idx + 1,
-                    sceneSummary = chunk.take(120),
-                    imagePrompt = composeFinalPrompt(chunk.take(260), characterDna, artStyle),
+                    sceneSummary = chunk.take(100),
+                    imagePrompt = composeFinalPrompt(chunk.take(240), characterDna, artStyle),
                     negativePrompt = DEFAULT_NEGATIVE_PROMPT,
                     dialogue = "",
-                    narration = chunk.take(90)
+                    narration = chunk.take(80)
                 )
             }
             return normalizeCount(loose, expectedCount, characterDna, artStyle)
@@ -118,22 +133,29 @@ object ScriptParser {
         characterDna: String,
         artStyle: ArtStyle
     ): List<ComicPanel> {
+        val sanitized = sanitizeJsonTrailingCommas(cleaned)
+        // AI Horde prompt ended with "[" so some models continue directly without repeating "["
+        val withLeadingBracket = if (!sanitized.startsWith("[") && sanitized.trimStart().startsWith("{")) {
+            "[$sanitized"
+        } else {
+            sanitized
+        }
+
         val candidates = mutableListOf<JSONArray>()
 
-        // Case 1: whole response is JSON object with "panels"
-        val objStart = cleaned.indexOf('{')
-        val objEnd = cleaned.lastIndexOf('}')
-        val arrStart = cleaned.indexOf('[')
-        val arrEnd = cleaned.lastIndexOf(']')
+        val objStart = withLeadingBracket.indexOf('{')
+        val objEnd = withLeadingBracket.lastIndexOf('}')
+        val arrStart = withLeadingBracket.indexOf('[')
+        val arrEnd = withLeadingBracket.lastIndexOf(']')
 
         if (arrStart >= 0 && arrEnd > arrStart) {
             runCatching {
-                JSONArray(cleaned.substring(arrStart, arrEnd + 1))
+                JSONArray(withLeadingBracket.substring(arrStart, arrEnd + 1))
             }.getOrNull()?.let { candidates.add(it) }
         }
         if (candidates.isEmpty() && objStart >= 0 && objEnd > objStart) {
             runCatching {
-                val obj = JSONObject(cleaned.substring(objStart, objEnd + 1))
+                val obj = JSONObject(withLeadingBracket.substring(objStart, objEnd + 1))
                 val arr = obj.optJSONArray("panels")
                     ?: obj.optJSONArray("script")
                     ?: obj.optJSONArray("comic")
@@ -145,27 +167,152 @@ object ScriptParser {
         val result = mutableListOf<ComicPanel>()
         for (i in 0 until array.length()) {
             val item = array.optJSONObject(i) ?: continue
-            val num = item.optInt("panelNumber", item.optInt("panel", i + 1))
-            val summary = item.optString("sceneSummary", item.optString("scene", item.optString("summary", ""))).trim()
-            val rawPrompt = item.optString("imagePrompt", item.optString("image_prompt", item.optString("prompt", summary))).trim()
-            val negative = item.optString("negativePrompt", item.optString("negative_prompt", DEFAULT_NEGATIVE_PROMPT))
-                .trim()
-                .ifBlank { DEFAULT_NEGATIVE_PROMPT }
-            val dialogue = item.optString("dialogue", item.optString("speech", "")).trim()
-            val narration = item.optString("narration", item.optString("caption", "")).trim()
-
-            result.add(
-                ComicPanel(
-                    number = if (num > 0) num else i + 1,
-                    sceneSummary = summary.ifBlank { "Panel ${i + 1}" },
-                    imagePrompt = composeFinalPrompt(rawPrompt.ifBlank { summary }, characterDna, artStyle),
-                    negativePrompt = negative,
-                    dialogue = dialogue,
-                    narration = narration
-                )
-            )
+            panelFromJsonObject(item, i, characterDna, artStyle)?.let { result.add(it) }
         }
         return result.sortedBy { it.number }
+    }
+
+    private fun tryParseBrokenJsonObjects(
+        cleaned: String,
+        characterDna: String,
+        artStyle: ArtStyle
+    ): List<ComicPanel> {
+        val objects = extractCompleteJsonObjects(cleaned)
+        val result = mutableListOf<ComicPanel>()
+        objects.forEachIndexed { idx, rawObj ->
+            val fixed = sanitizeJsonTrailingCommas(rawObj)
+            val parsed = runCatching {
+                val obj = JSONObject(fixed)
+                panelFromJsonObject(obj, idx, characterDna, artStyle)
+            }.getOrNull()
+            if (parsed != null) {
+                result.add(parsed)
+            }
+        }
+        if (result.isNotEmpty()) {
+            return result.sortedBy { it.number }
+        }
+
+        // Last-resort regex extraction for a single/truncated JSON object
+        val splitChunks = cleaned.split(Regex("(?=\"panelNumber\"\\s*:|\"panel\"\\s*:)"))
+            .filter { it.contains("imagePrompt", ignoreCase = true) || it.contains("sceneSummary", ignoreCase = true) }
+
+        splitChunks.forEachIndexed { idx, chunk ->
+            val num = extractJsonInt(chunk, listOf("panelNumber", "panel")) ?: (idx + 1)
+            val summary = extractJsonString(chunk, listOf("sceneSummary", "scene", "summary"))
+            val prompt = extractJsonString(chunk, listOf("imagePrompt", "image_prompt", "prompt"))
+            val negative = extractJsonString(chunk, listOf("negativePrompt", "negative_prompt"))
+                .ifBlank { DEFAULT_NEGATIVE_PROMPT }
+            val dialogue = extractJsonString(chunk, listOf("dialogue", "speech"))
+            val narration = extractJsonString(chunk, listOf("narration", "caption"))
+
+            if (summary.isNotBlank() || prompt.isNotBlank()) {
+                result.add(
+                    ComicPanel(
+                        number = num,
+                        sceneSummary = summary.ifBlank { prompt.take(80) },
+                        imagePrompt = composeFinalPrompt(prompt.ifBlank { summary }, characterDna, artStyle),
+                        negativePrompt = negative,
+                        dialogue = dialogue,
+                        narration = narration
+                    )
+                )
+            }
+        }
+        return result.sortedBy { it.number }
+    }
+
+    private fun panelFromJsonObject(
+        item: JSONObject,
+        index: Int,
+        characterDna: String,
+        artStyle: ArtStyle
+    ): ComicPanel? {
+        val num = item.optInt("panelNumber", item.optInt("panel", index + 1))
+        val summary = item.optString("sceneSummary", item.optString("scene", item.optString("summary", ""))).trim()
+        val rawPrompt = item.optString("imagePrompt", item.optString("image_prompt", item.optString("prompt", summary))).trim()
+        if (summary.isBlank() && rawPrompt.isBlank()) return null
+
+        val negative = item.optString("negativePrompt", item.optString("negative_prompt", DEFAULT_NEGATIVE_PROMPT))
+            .trim()
+            .ifBlank { DEFAULT_NEGATIVE_PROMPT }
+        val dialogue = item.optString("dialogue", item.optString("speech", "")).trim()
+        val narration = item.optString("narration", item.optString("caption", "")).trim()
+
+        return ComicPanel(
+            number = if (num > 0) num else index + 1,
+            sceneSummary = summary.ifBlank { "Panel ${index + 1}" },
+            imagePrompt = composeFinalPrompt(rawPrompt.ifBlank { summary }, characterDna, artStyle),
+            negativePrompt = negative,
+            dialogue = dialogue,
+            narration = narration
+        )
+    }
+
+    private fun extractCompleteJsonObjects(input: String): List<String> {
+        val results = mutableListOf<String>()
+        var depth = 0
+        var start = -1
+        var inString = false
+        var escaped = false
+
+        for (i in input.indices) {
+            val ch = input[i]
+            if (escaped) {
+                escaped = false
+                continue
+            }
+            if (ch == '\\' && inString) {
+                escaped = true
+                continue
+            }
+            if (ch == '"') {
+                inString = !inString
+                continue
+            }
+            if (!inString) {
+                if (ch == '{') {
+                    if (depth == 0) start = i
+                    depth++
+                } else if (ch == '}' && depth > 0) {
+                    depth--
+                    if (depth == 0 && start >= 0) {
+                        results.add(input.substring(start, i + 1))
+                        start = -1
+                    }
+                }
+            }
+        }
+        return results
+    }
+
+    private fun sanitizeJsonTrailingCommas(json: String): String {
+        return json.replace(Regex(",\\s*([}\\]])"), "$1")
+    }
+
+    private fun extractJsonString(chunk: String, keys: List<String>): String {
+        for (key in keys) {
+            val regex = Regex("\"$key\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"", RegexOption.IGNORE_CASE)
+            val m = regex.find(chunk)
+            if (m != null) {
+                return m.groupValues[1]
+                    .replace("\\\"", "\"")
+                    .replace("\\n", " ")
+                    .trim()
+            }
+        }
+        return ""
+    }
+
+    private fun extractJsonInt(chunk: String, keys: List<String>): Int? {
+        for (key in keys) {
+            val regex = Regex("\"$key\"\\s*:\\s*(\\d+)", RegexOption.IGNORE_CASE)
+            val m = regex.find(chunk)
+            if (m != null) {
+                return m.groupValues[1].toIntOrNull()
+            }
+        }
+        return null
     }
 
     private fun tryParsePlainText(

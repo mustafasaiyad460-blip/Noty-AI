@@ -469,7 +469,7 @@ fun PanelsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Inference Steps (Free Tier Max 35)",
+                                text = "Inference Steps (Free Safe ≤25 • Max 35)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary
                             )
